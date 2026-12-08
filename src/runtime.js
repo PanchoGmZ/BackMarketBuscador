@@ -1,4 +1,5 @@
 import { fetch as httpFetch, ProxyAgent } from 'undici';
+import { acquireWithRecovery } from './http-recovery.js';
 import { acquireFixture, buildSearchUrl, createHttpAcquirer, resolveHttpTimeoutMs } from './acquisition.js';
 import { parseSearchHtml } from './parser.js';
 import { runSearch, validateInput, SearchError } from './search.js';
@@ -74,11 +75,12 @@ export async function executeSearch(input, { actor, log, fixture, fetchImpl = ht
       effectiveUrl.searchParams.set('q', '[REDACTED]');
       log.info(`[URL] ${effectiveUrl.href}`);
       const httpTimeoutMs = resolveHttpTimeoutMs(Boolean(input.diagnosticMode), env);
-      const totalBudgetMs = httpTimeoutMs + 30_000;
+      const totalBudgetMs = httpTimeoutMs + 30_000 + (input.diagnosticMode || !dispatcher ? 0 : Math.min(httpTimeoutMs, 30_000));
       log.info(`[LIMITES] ${JSON.stringify({ httpTimeoutMs, totalBudgetMs, parsingDatasetCloseMarginMs: 30_000, totalBudgetEnforcedBy: 'Apify run timeout must be >= totalBudgetMs' })}`);
-      log.info('[NAVEGACION] Solicitud HTTP de búsqueda live, sin reintentos.');
+      log.info('[NAVEGACION] GET de búsqueda con recuperación acotada de timeout.');
       const fetchWithProxy = dispatcher ? (url, options) => fetchImpl(url, { ...options, dispatcher }) : fetchImpl;
-      acquire = createHttpAcquirer({ fetchImpl: fetchWithProxy, timeoutMs: httpTimeoutMs, proxy: Boolean(dispatcher), followDirectRedirects: direct, onFinalUrl: (url) => log.info(`[URL_FINAL] ${url}`), onHttp: (status, url) => log.info(`[HTTP] ${status} ${url}`), onTiming: (timing) => log.info(`[TIEMPO_HTTP] ${JSON.stringify(timing)}`) });
+      const makeAcquirer = timeoutMs => createHttpAcquirer({ fetchImpl: fetchWithProxy, timeoutMs, proxy: Boolean(dispatcher), followDirectRedirects: direct, onFinalUrl: url => log.info(`[URL_FINAL] ${url}`), onHttp: (status, url) => log.info(`[HTTP] ${status} ${url}`), onTiming: timing => log.info(`[TIEMPO_HTTP] ${JSON.stringify(timing)}`) });
+      acquire = params => acquireWithRecovery(makeAcquirer, params, { timeoutMs: httpTimeoutMs, diagnostic: Boolean(input.diagnosticMode), proxy: Boolean(dispatcher), onRetry: timing => log.info(`[RECUPERACION_HTTP] ${JSON.stringify(timing)}`) });
     }
     const output = await runSearch(input, { source: async () => {
       const start = performance.now();

@@ -49,6 +49,40 @@ test('el proxy oficial se conecta al transporte y se cierra', { skip: !html && '
   assert.equal(agent.closed, true);
 });
 
+test('recupera una sola expiración de cabeceras del proxy dentro del mismo run', { skip: !html && 'Falta fixtures/iphone.html' }, async () => {
+  const logs = logger();
+  let calls = 0;
+  let saved;
+  let closed = false;
+  const agent = { close: async () => { closed = true; } };
+  const actor = {
+    isAtHome: () => true,
+    createProxyConfiguration: async (value) => {
+      assert.deepEqual(value, { useApifyProxy: true, apifyProxyGroups: ['UNBLOCKER'] });
+      return { newUrl: async () => 'http://proxy.test:8000' };
+    },
+    pushData: async (value) => { saved = value; },
+  };
+
+  await executeSearch({ query: 'iPhone 15 Pro', maxResults: 2, proxyConfiguration: { useApifyProxy: true, apifyProxyGroups: ['UNBLOCKER'] } }, {
+    actor,
+    log: logs,
+    env: { BACKMARKET_HTTP_TIMEOUT_MS: '2000' },
+    makeProxyAgent: () => agent,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.dispatcher, agent);
+      calls++;
+      if (calls === 1) throw Object.assign(new Error('headers timeout'), { code: 'UND_ERR_HEADERS_TIMEOUT' });
+      return response(html);
+    },
+  });
+
+  assert.equal(calls, 2);
+  assert.equal(saved.total, 2);
+  assert.ok(logs.lines.some((line) => line.startsWith('[RECUPERACION_HTTP]')));
+  assert.equal(closed, true);
+});
+
 test('presupuestos normal y diagnóstico son configurables, finitos y aplicados al HTTP', { skip: !html && 'Falta fixtures/iphone.html' }, async () => {
   assert.equal(resolveHttpTimeoutMs(false, {}), 45_000);
   assert.equal(resolveHttpTimeoutMs(true, {}), 90_000);
