@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node src/bootstrap.js",
-    "test": "node --test"
+    "test": "node --test",
+    "service": "node src/railway-service.js"
   },
   "dependencies": {
     "apify": "^3.4.0",

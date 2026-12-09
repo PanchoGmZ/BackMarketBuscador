@@ -50,10 +50,32 @@ La entrada local predeterminada es storage/key_value_stores/default/INPUT.json. 
 
 El archivo de entorno normal es .env.local. Puede reutilizarse desde BackMarketJS con este comando PowerShell, que no sobrescribe un destino existente:
 
-    Copy-Item -LiteralPath 'C:\Users\USUARIO\Desktop\backmarket-scraper-js\.env.local' -Destination 'C:\Users\USUARIO\Desktop\backmarket-buscador\.env.local' -NoClobber
+    Copy-Item -LiteralPath 'C:\Users\USUARIO\Desktop\backmarket-scraper-js\.env.local' -Destination 'D:\Trabajo\backmarket-buscador\.env.local' -NoClobber
 
 Si no copias el archivo, crea .env.local con OXYLABS_USERNAME, OXYLABS_PASSWORD, OXYLABS_HOST=unblock.oxylabs.io y OXYLABS_PORT=60000. Configura la password solo localmente; puede contener el signo =. No guardes credenciales en el Input.
 
 Los logs deben indicar [INPUT] Origen=storage/key_value_stores/default/INPUT.json y [PROXY] Tipo=oxylabs. El Dataset local queda en storage/datasets/default/. Para volver al modo directo, deja vacios usuario y password en .env.local o renombra el archivo.
 
 Cloud sigue seleccionando UNBLOCKER y nunca carga .env.local ni el Input local. Oxylabs mantiene TLS verificada hacia el proxy y desactiva solo la verificacion del certificado del sitio, requerido por Web Unblocker segun https://oxylabs.io/resources/integrations/terminal.
+
+
+## Servicio privado para TuCumpa en Railway
+
+El flujo local `apify run` permanece igual. Para ejecutar busquedas Back Market por palabra clave desde Laravel, despliega este repositorio como un segundo servicio Node privado en el mismo entorno Railway. `POST /searches` acepta unicamente `{ "query": "..." }`; `/health` sirve para el health check. El servicio reutiliza Undici + Oxylabs, sin Actor, KVS ni Dataset.
+
+En Railway conecta este repositorio a un servicio nuevo y configura `RAILWAY_DOCKERFILE_PATH=Dockerfile.railway`, health check `/health` y red privada, sin dominio publico. Configura `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=90` para permitir que una extraccion activa termine durante un deploy.
+
+Variables privadas del servicio Node:
+
+- `BACKMARKET_SERVICE_TOKEN`: token aleatorio de al menos 32 bytes; compartelo solo con el backend.
+- `OXYLABS_USERNAME`, `OXYLABS_PASSWORD`, `OXYLABS_HOST=unblock.oxylabs.io`, `OXYLABS_PORT=60000`.
+- Railway asigna `PORT`; el Dockerfile usa 8080 como valor local predeterminado.
+
+Variables privadas del backend Laravel:
+
+- `TUCUMPA_BACKMARKET_OXYLABS_ENABLED=true`.
+- `TUCUMPA_BACKMARKET_SCRAPER_URL=http://<nombre-servicio>.railway.internal:<puerto>`.
+- `TUCUMPA_BACKMARKET_SCRAPER_TOKEN`: el mismo token de `BACKMARKET_SERVICE_TOKEN`.
+- `TUCUMPA_BACKMARKET_SCRAPER_TIMEOUT_SECONDS=55`.
+
+El backend enruta a este servicio solo trabajos `backmarket:keyword`; las fichas por URL y los dos modos CNXieku continuan con Apify. El servicio no reintenta solicitudes y el backend conserva `requestId` para evitar duplicar inicios inciertos. Las credenciales Oxylabs no van en el movil ni en el repositorio.
